@@ -1,3 +1,5 @@
+import json
+import os
 from datetime import date, time
 from models import Train
 
@@ -19,11 +21,15 @@ class InvalidOperationError(TrainError):
 
 
 class TrainManager:
-    def __init__(self, train_data=None):
+    def __init__(self, train_data=None, data_file=None):
         self.trains = []
+        self.data_file = data_file
+        
         if train_data is not None:
             for data in train_data:
                 self.trains.append(Train(*data))
+        elif data_file and os.path.exists(data_file):
+            self.load_from_file(data_file)
         else:
             self._initialize_default_trains()
 
@@ -49,6 +55,32 @@ class TrainManager:
 
         for data in default_train_data:
             self.trains.append(Train(*data))
+
+    def save_to_file(self, filename=None):
+        filepath = filename or self.data_file
+        if not filepath:
+            raise ValueError("未指定文件路径")
+        
+        data = [train.to_dict() for train in self.trains]
+        with open(filepath, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+
+    def load_from_file(self, filename=None):
+        filepath = filename or self.data_file
+        if not filepath:
+            raise ValueError("未指定文件路径")
+        
+        if not os.path.exists(filepath):
+            raise FileNotFoundError(f"文件不存在: {filepath}")
+        
+        with open(filepath, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        
+        self.trains = []
+        for item in data:
+            self.trains.append(Train.from_dict(item))
+        return True
 
     def get_all_trains(self):
         return self.trains.copy()
@@ -88,6 +120,10 @@ class TrainManager:
             raise NoSeatsAvailableError(f"车次 {train_number} 余票不足")
         
         train.available_seats -= 1
+        
+        if self.data_file:
+            self.save_to_file()
+        
         return True
 
     def return_seat(self, train_number):
@@ -100,6 +136,10 @@ class TrainManager:
             raise InvalidOperationError(f"车次 {train_number} 余票已满，无法返还")
         
         train.available_seats += 1
+        
+        if self.data_file:
+            self.save_to_file()
+        
         return True
 
     def get_all_stations(self):

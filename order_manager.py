@@ -1,3 +1,5 @@
+import json
+import os
 import random
 import string
 from datetime import date, time
@@ -25,8 +27,12 @@ class InvalidOrderError(OrderError):
 
 
 class OrderManager:
-    def __init__(self):
+    def __init__(self, data_file=None):
         self.orders = []
+        self.data_file = data_file
+        
+        if data_file and os.path.exists(data_file):
+            self.load_from_file(data_file)
 
     def generate_order_id(self):
         chars = string.ascii_uppercase + string.digits
@@ -40,6 +46,33 @@ class OrderManager:
                 order.status == "已支付"):
                 return True
         return False
+
+    def save_to_file(self, filename=None):
+        filepath = filename or self.data_file
+        if not filepath:
+            raise ValueError("未指定文件路径")
+        
+        data = [order.to_dict() for order in self.orders]
+        with open(filepath, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True
+
+    def load_from_file(self, filename=None):
+        filepath = filename or self.data_file
+        if not filepath:
+            raise ValueError("未指定文件路径")
+        
+        if not os.path.exists(filepath):
+            self.orders = []
+            return True
+        
+        with open(filepath, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        
+        self.orders = []
+        for item in data:
+            self.orders.append(Order.from_dict(item))
+        return True
 
     def create_order(
         self,
@@ -80,6 +113,10 @@ class OrderManager:
             status="已支付",
         )
         self.orders.append(order)
+        
+        if self.data_file:
+            self.save_to_file()
+        
         return order
 
     def get_order_by_id(self, order_id):
@@ -105,6 +142,10 @@ class OrderManager:
             raise OrderAlreadyCancelledError(f"订单 {order_id} 已退票，无法重复取消")
         
         order.status = "已退票"
+        
+        if self.data_file:
+            self.save_to_file()
+        
         return True
 
     def get_all_orders(self):
