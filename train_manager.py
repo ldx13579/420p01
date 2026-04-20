@@ -1,19 +1,38 @@
 from datetime import date, time
-from typing import List, Optional
 from models import Train
 
 
-class TrainManager:
-    def __init__(self):
-        self.trains: List[Train] = []
-        self._initialize_trains()
+class TrainError(Exception):
+    pass
 
-    def _initialize_trains(self):
+
+class TrainNotFoundError(TrainError):
+    pass
+
+
+class NoSeatsAvailableError(TrainError):
+    pass
+
+
+class InvalidOperationError(TrainError):
+    pass
+
+
+class TrainManager:
+    def __init__(self, train_data=None):
+        self.trains = []
+        if train_data is not None:
+            for data in train_data:
+                self.trains.append(Train(*data))
+        else:
+            self._initialize_default_trains()
+
+    def _initialize_default_trains(self):
         today = date.today()
         tomorrow = date(today.year, today.month, today.day + 1)
         day_after = date(today.year, today.month, today.day + 2)
 
-        train_data = [
+        default_train_data = [
             ("G1001", "北京南", "上海虹桥", today, time(7, 0), time(11, 30), 553.0, 100, 100),
             ("G1003", "北京南", "上海虹桥", today, time(8, 30), time(13, 15), 553.0, 100, 85),
             ("G1005", "北京南", "上海虹桥", tomorrow, time(9, 0), time(13, 45), 553.0, 100, 100),
@@ -28,18 +47,18 @@ class TrainManager:
             ("G6001", "武汉", "长沙南", today, time(14, 0), time(16, 15), 164.5, 95, 95),
         ]
 
-        for data in train_data:
+        for data in default_train_data:
             self.trains.append(Train(*data))
 
-    def get_all_trains(self) -> List[Train]:
-        return self.trains
+    def get_all_trains(self):
+        return self.trains.copy()
 
     def search_trains(
         self,
-        departure_station: Optional[str] = None,
-        arrival_station: Optional[str] = None,
-        travel_date: Optional[date] = None,
-    ) -> List[Train]:
+        departure_station=None,
+        arrival_station=None,
+        travel_date=None,
+    ):
         results = self.trains
 
         if departure_station:
@@ -51,27 +70,39 @@ class TrainManager:
 
         return results
 
-    def get_train_by_number(self, train_number: str) -> Optional[Train]:
+    def get_train_by_number(self, train_number):
+        if not train_number:
+            return None
         for train in self.trains:
             if train.train_number == train_number:
                 return train
         return None
 
-    def book_seat(self, train_number: str) -> bool:
+    def book_seat(self, train_number):
         train = self.get_train_by_number(train_number)
-        if train and train.available_seats > 0:
-            train.available_seats -= 1
-            return True
-        return False
+        
+        if train is None:
+            raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        if train.available_seats <= 0:
+            raise NoSeatsAvailableError(f"车次 {train_number} 余票不足")
+        
+        train.available_seats -= 1
+        return True
 
-    def return_seat(self, train_number: str) -> bool:
+    def return_seat(self, train_number):
         train = self.get_train_by_number(train_number)
-        if train and train.available_seats < train.total_seats:
-            train.available_seats += 1
-            return True
-        return False
+        
+        if train is None:
+            raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        if train.available_seats >= train.total_seats:
+            raise InvalidOperationError(f"车次 {train_number} 余票已满，无法返还")
+        
+        train.available_seats += 1
+        return True
 
-    def get_all_stations(self) -> List[str]:
+    def get_all_stations(self):
         stations = set()
         for train in self.trains:
             stations.add(train.departure_station)

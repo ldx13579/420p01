@@ -1,34 +1,46 @@
 import os
 from datetime import date, datetime
-from typing import List, Optional
 
 from models import Train, Order
-from train_manager import TrainManager
-from order_manager import OrderManager
+from train_manager import (
+    TrainManager, 
+    TrainError, 
+    TrainNotFoundError, 
+    NoSeatsAvailableError,
+    InvalidOperationError
+)
+from order_manager import (
+    OrderManager,
+    OrderError,
+    OrderNotFoundError,
+    OrderAlreadyCancelledError,
+    DuplicateBookingError,
+    InvalidOrderError
+)
 
 
 class TrainTicketSystem:
     def __init__(self):
         self.train_manager = TrainManager()
         self.order_manager = OrderManager()
-        self.current_user_id: Optional[str] = None
-        self.current_user_name: Optional[str] = None
+        self.current_user_id = None
+        self.current_user_name = None
 
     def clear_screen(self):
         os.system('cls' if os.name == 'nt' else 'clear')
 
-    def print_header(self, title: str):
+    def print_header(self, title):
         print("=" * 60)
         print(f"{title:^60}")
         print("=" * 60)
 
-    def print_menu(self, options: List[str]):
+    def print_menu(self, options):
         for i, option in enumerate(options, 1):
             print(f"{i}. {option}")
         print("0. 返回")
         print("-" * 60)
 
-    def get_choice(self, max_choice: int) -> int:
+    def get_choice(self, max_choice):
         while True:
             try:
                 choice = int(input("请选择: "))
@@ -38,7 +50,7 @@ class TrainTicketSystem:
             except ValueError:
                 print("请输入数字！")
 
-    def display_trains(self, trains: List[Train]):
+    def display_trains(self, trains):
         if not trains:
             print("暂无符合条件的车次。")
             return
@@ -51,7 +63,7 @@ class TrainTicketSystem:
                   f"{train.travel_date:<12}{train.departure_time.strftime('%H:%M'):<10}"
                   f"{train.arrival_time.strftime('%H:%M'):<10}¥{train.price:<9.0f}{train.available_seats:<6}")
 
-    def display_order(self, order: Order):
+    def display_order(self, order):
         print("\n" + "=" * 60)
         print(f"{'订单详情':^60}")
         print("=" * 60)
@@ -158,24 +170,42 @@ class TrainTicketSystem:
             input("按回车继续...")
             return
 
-        if not self.train_manager.book_seat(selected_train.train_number):
-            print("购票失败，余票不足！")
+        try:
+            self.train_manager.book_seat(selected_train.train_number)
+        except NoSeatsAvailableError as e:
+            print(f"\n购票失败: {e}")
+            input("按回车继续...")
+            return
+        except TrainNotFoundError as e:
+            print(f"\n购票失败: {e}")
             input("按回车继续...")
             return
 
-        seat_number = f"{selected_train.total_seats - selected_train.available_seats}号"
+        updated_train = self.train_manager.get_train_by_number(selected_train.train_number)
+        seat_number = f"{selected_train.total_seats - updated_train.available_seats}号"
 
-        order = self.order_manager.create_order(
-            train_number=selected_train.train_number,
-            departure_station=selected_train.departure_station,
-            arrival_station=selected_train.arrival_station,
-            travel_date=selected_train.travel_date,
-            departure_time=selected_train.departure_time,
-            passenger_name=passenger_name,
-            id_number=id_number,
-            seat_number=seat_number,
-            price=selected_train.price,
-        )
+        try:
+            order = self.order_manager.create_order(
+                train_number=selected_train.train_number,
+                departure_station=selected_train.departure_station,
+                arrival_station=selected_train.arrival_station,
+                travel_date=selected_train.travel_date,
+                departure_time=selected_train.departure_time,
+                passenger_name=passenger_name,
+                id_number=id_number,
+                seat_number=seat_number,
+                price=selected_train.price,
+            )
+        except DuplicateBookingError as e:
+            self.train_manager.return_seat(selected_train.train_number)
+            print(f"\n购票失败: {e}")
+            input("按回车继续...")
+            return
+        except InvalidOrderError as e:
+            self.train_manager.return_seat(selected_train.train_number)
+            print(f"\n购票失败: {e}")
+            input("按回车继续...")
+            return
 
         print("\n购票成功！")
         self.display_order(order)
@@ -230,12 +260,25 @@ class TrainTicketSystem:
             input("按回车继续...")
             return
 
-        if self.order_manager.cancel_order(order_id):
-            self.train_manager.return_seat(order.train_number)
-            print("\n退票成功！票款将原路返回。")
-        else:
-            print("退票失败！")
+        try:
+            self.order_manager.cancel_order(order_id)
+        except OrderNotFoundError as e:
+            print(f"\n退票失败: {e}")
+            input("按回车继续...")
+            return
+        except OrderAlreadyCancelledError as e:
+            print(f"\n退票失败: {e}")
+            input("按回车继续...")
+            return
 
+        try:
+            self.train_manager.return_seat(order.train_number)
+        except (TrainNotFoundError, InvalidOperationError) as e:
+            print(f"\n退票成功，但余票返还异常: {e}")
+            input("按回车继续...")
+            return
+
+        print("\n退票成功！票款将原路返回。")
         input("按回车继续...")
 
     def view_all_trains(self):

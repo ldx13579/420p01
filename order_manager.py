@@ -1,29 +1,71 @@
-import uuid
+import random
+import string
 from datetime import date, time
-from typing import List, Optional
 from models import Order
+
+
+class OrderError(Exception):
+    pass
+
+
+class OrderNotFoundError(OrderError):
+    pass
+
+
+class OrderAlreadyCancelledError(OrderError):
+    pass
+
+
+class DuplicateBookingError(OrderError):
+    pass
+
+
+class InvalidOrderError(OrderError):
+    pass
 
 
 class OrderManager:
     def __init__(self):
-        self.orders: List[Order] = []
+        self.orders = []
 
-    def generate_order_id(self) -> str:
-        return str(uuid.uuid4())[:8].upper()
+    def generate_order_id(self):
+        chars = string.ascii_uppercase + string.digits
+        return ''.join(random.choice(chars) for _ in range(8))
+
+    def _has_existing_booking(self, id_number, train_number, travel_date):
+        for order in self.orders:
+            if (order.id_number == id_number and
+                order.train_number == train_number and
+                order.travel_date == travel_date and
+                order.status == "已支付"):
+                return True
+        return False
 
     def create_order(
         self,
-        train_number: str,
-        departure_station: str,
-        arrival_station: str,
-        travel_date: date,
-        departure_time: time,
-        passenger_name: str,
-        id_number: str,
-        seat_number: str,
-        price: float,
-    ) -> Order:
+        train_number,
+        departure_station,
+        arrival_station,
+        travel_date,
+        departure_time,
+        passenger_name,
+        id_number,
+        seat_number,
+        price,
+    ):
+        if not all([train_number, departure_station, arrival_station, 
+                    travel_date, passenger_name, id_number, seat_number]):
+            raise InvalidOrderError("订单信息不完整")
+
+        if self._has_existing_booking(id_number, train_number, travel_date):
+            raise DuplicateBookingError(
+                f"乘客 {passenger_name} (身份证: {id_number}) "
+                f"已购买 {train_number} 次列车 {travel_date} 的车票，"
+                f"每人每车次限购车票一张"
+            )
+
         order_id = self.generate_order_id()
+        
         order = Order(
             order_id=order_id,
             train_number=train_number,
@@ -40,21 +82,30 @@ class OrderManager:
         self.orders.append(order)
         return order
 
-    def get_order_by_id(self, order_id: str) -> Optional[Order]:
+    def get_order_by_id(self, order_id):
+        if not order_id:
+            return None
         for order in self.orders:
             if order.order_id == order_id:
                 return order
         return None
 
-    def get_orders_by_passenger(self, id_number: str) -> List[Order]:
+    def get_orders_by_passenger(self, id_number):
+        if not id_number:
+            return []
         return [o for o in self.orders if o.id_number == id_number]
 
-    def cancel_order(self, order_id: str) -> bool:
+    def cancel_order(self, order_id):
         order = self.get_order_by_id(order_id)
-        if order and order.status == "已支付":
-            order.status = "已退票"
-            return True
-        return False
+        
+        if order is None:
+            raise OrderNotFoundError(f"订单 {order_id} 不存在")
+        
+        if order.status == "已退票":
+            raise OrderAlreadyCancelledError(f"订单 {order_id} 已退票，无法重复取消")
+        
+        order.status = "已退票"
+        return True
 
-    def get_all_orders(self) -> List[Order]:
-        return self.orders
+    def get_all_orders(self):
+        return self.orders.copy()
