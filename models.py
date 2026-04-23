@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date, time, datetime
 from enum import Enum
 
@@ -296,10 +297,56 @@ class SeatPricing:
     }
     
     _multipliers = _DEFAULT_MULTIPLIERS.copy()
+    _data_file = None
+
+    @classmethod
+    def set_data_file(cls, filepath):
+        cls._data_file = filepath
 
     @classmethod
     def get_multipliers(cls):
         return cls._multipliers.copy()
+
+    @classmethod
+    def save_to_file(cls, filepath=None):
+        file_to_use = filepath or cls._data_file
+        if not file_to_use:
+            return False
+        
+        data = {
+            'multipliers': {
+                seat_type.value: multiplier
+                for seat_type, multiplier in cls._multipliers.items()
+            }
+        }
+        try:
+            with open(file_to_use, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            return True
+        except Exception:
+            return False
+
+    @classmethod
+    def load_from_file(cls, filepath=None):
+        file_to_use = filepath or cls._data_file
+        if not file_to_use:
+            return False
+        
+        if not os.path.exists(file_to_use):
+            return False
+        
+        try:
+            with open(file_to_use, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            
+            if 'multipliers' in data:
+                for seat_type_str, multiplier in data['multipliers'].items():
+                    seat_type = SeatType.from_string(seat_type_str)
+                    if isinstance(multiplier, (int, float)) and multiplier > 0:
+                        cls._multipliers[seat_type] = multiplier
+            return True
+        except Exception:
+            return False
 
     @classmethod
     def set_multipliers(cls, multipliers):
@@ -319,6 +366,7 @@ class SeatPricing:
                 seat_type = SeatType.from_string(seat_type)
             cls._multipliers[seat_type] = multiplier
         
+        cls.save_to_file()
         return True
 
     @classmethod
@@ -331,11 +379,13 @@ class SeatPricing:
             raise ValueError(f"价格乘数必须是正数: {multiplier}")
         
         cls._multipliers[seat_type] = multiplier
+        cls.save_to_file()
         return True
 
     @classmethod
     def reset_to_default(cls):
         cls._multipliers = cls._DEFAULT_MULTIPLIERS.copy()
+        cls.save_to_file()
         return True
 
     @classmethod

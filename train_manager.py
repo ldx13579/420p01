@@ -149,36 +149,53 @@ class TrainManager:
         train = self.get_train_by_number(train_number)
         if train is None:
             raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        self.check_and_unlock_expired(train_number)
+        
         return train.get_available_seats(seat_type)
 
     def get_available_count(self, train_number, seat_type):
         train = self.get_train_by_number(train_number)
         if train is None:
             raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        self.check_and_unlock_expired(train_number)
+        
         return train.get_available_count(seat_type)
 
     def has_available_seats(self, train_number, seat_type=None):
         train = self.get_train_by_number(train_number)
         if train is None:
             return False
+        
+        self.check_and_unlock_expired(train_number)
+        
         return train.has_available_seats(seat_type)
 
     def get_seat_map(self, train_number):
         train = self.get_train_by_number(train_number)
         if train is None:
             raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        self.check_and_unlock_expired(train_number)
+        
         return train.seat_map
 
     def display_seat_map(self, train_number, seat_type=None):
         train = self.get_train_by_number(train_number)
         if train is None:
             raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        self.check_and_unlock_expired(train_number)
+        
         return train.seat_map.display_map(seat_type)
 
     def lock_seat(self, train_number, seat_number):
         train = self.get_train_by_number(train_number)
         if train is None:
             raise TrainNotFoundError(f"车次 {train_number} 不存在")
+        
+        self.check_and_unlock_expired(train_number)
         
         seat = train.get_seat(seat_number)
         if seat is None:

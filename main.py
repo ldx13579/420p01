@@ -1,7 +1,7 @@
 import os
 from datetime import date, datetime
 
-from models import Train, Order, SeatType
+from models import Train, Order, SeatType, SeatPricing
 from train_manager import (
     TrainManager, 
     TrainError, 
@@ -31,6 +31,11 @@ from waitlist_manager import (
 
 class TrainTicketSystem:
     def __init__(self):
+        self.config_file = "config.json"
+        
+        SeatPricing.set_data_file(self.config_file)
+        SeatPricing.load_from_file()
+        
         self.train_manager = TrainManager()
         self.order_manager = OrderManager()
         self.waitlist_manager = WaitlistManager(
