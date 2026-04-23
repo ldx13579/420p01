@@ -1,5 +1,5 @@
 import json
-from datetime import date, time
+from datetime import date, time, datetime
 from enum import Enum
 
 
@@ -26,13 +26,14 @@ class SeatStatus(Enum):
 
 
 class Seat:
-    def __init__(self, seat_number, seat_type, carriage, row, col, status=SeatStatus.AVAILABLE):
+    def __init__(self, seat_number, seat_type, carriage, row, col, status=SeatStatus.AVAILABLE, locked_at=None):
         self.seat_number = seat_number
         self.seat_type = seat_type if isinstance(seat_type, SeatType) else SeatType.from_string(seat_type)
         self.carriage = carriage
         self.row = row
         self.col = col
         self.status = status if isinstance(status, SeatStatus) else SeatStatus.AVAILABLE
+        self.locked_at = locked_at
 
     def to_dict(self):
         return {
@@ -42,6 +43,7 @@ class Seat:
             'row': self.row,
             'col': self.col,
             'status': self.status.value,
+            'locked_at': self.locked_at.isoformat() if self.locked_at else None,
         }
 
     @classmethod
@@ -52,6 +54,14 @@ class Seat:
             status = SeatStatus.OCCUPIED
         elif data.get('status') == "锁定":
             status = SeatStatus.LOCKED
+        
+        locked_at = None
+        if data.get('locked_at'):
+            try:
+                locked_at = datetime.fromisoformat(data['locked_at'])
+            except (ValueError, TypeError):
+                pass
+        
         return cls(
             seat_number=data['seat_number'],
             seat_type=seat_type,
@@ -59,7 +69,14 @@ class Seat:
             row=data['row'],
             col=data['col'],
             status=status,
+            locked_at=locked_at,
         )
+
+    def is_lock_expired(self, lock_timeout_seconds=300):
+        if self.status != SeatStatus.LOCKED or self.locked_at is None:
+            return False
+        elapsed = (datetime.now() - self.locked_at).total_seconds()
+        return elapsed >= lock_timeout_seconds
 
     def __repr__(self):
         return f"Seat({self.seat_number}, {self.seat_type.value}, {self.status.value})"
@@ -129,6 +146,7 @@ class SeatMap:
         seat = self.get_seat(seat_number)
         if seat and seat.status == SeatStatus.AVAILABLE:
             seat.status = SeatStatus.LOCKED
+            seat.locked_at = datetime.now()
             return True
         return False
 
@@ -136,8 +154,19 @@ class SeatMap:
         seat = self.get_seat(seat_number)
         if seat and seat.status == SeatStatus.LOCKED:
             seat.status = SeatStatus.AVAILABLE
+            seat.locked_at = None
             return True
         return False
+
+    def check_and_unlock_expired(self, lock_timeout_seconds=300):
+        expired_count = 0
+        for carriage_data in self.carriages.values():
+            for seat in carriage_data['seats']:
+                if seat.is_lock_expired(lock_timeout_seconds):
+                    seat.status = SeatStatus.AVAILABLE
+                    seat.locked_at = None
+                    expired_count += 1
+        return expired_count
 
     def occupy_seat(self, seat_number):
         seat = self.get_seat(seat_number)
@@ -260,15 +289,60 @@ class SeatMap:
 
 
 class SeatPricing:
-    PRICES = {
+    _DEFAULT_MULTIPLIERS = {
         SeatType.BUSINESS: 2.5,
         SeatType.FIRST: 1.5,
         SeatType.SECOND: 1.0,
     }
+    
+    _multipliers = _DEFAULT_MULTIPLIERS.copy()
+
+    @classmethod
+    def get_multipliers(cls):
+        return cls._multipliers.copy()
+
+    @classmethod
+    def set_multipliers(cls, multipliers):
+        if not isinstance(multipliers, dict):
+            raise ValueError("价格乘数必须是字典类型")
+        
+        for seat_type, multiplier in multipliers.items():
+            if isinstance(seat_type, str):
+                seat_type = SeatType.from_string(seat_type)
+            if not isinstance(seat_type, SeatType):
+                raise ValueError(f"无效的座位类型: {seat_type}")
+            if not isinstance(multiplier, (int, float)) or multiplier <= 0:
+                raise ValueError(f"价格乘数必须是正数: {multiplier}")
+        
+        for seat_type, multiplier in multipliers.items():
+            if isinstance(seat_type, str):
+                seat_type = SeatType.from_string(seat_type)
+            cls._multipliers[seat_type] = multiplier
+        
+        return True
+
+    @classmethod
+    def set_multiplier(cls, seat_type, multiplier):
+        if isinstance(seat_type, str):
+            seat_type = SeatType.from_string(seat_type)
+        if not isinstance(seat_type, SeatType):
+            raise ValueError(f"无效的座位类型: {seat_type}")
+        if not isinstance(multiplier, (int, float)) or multiplier <= 0:
+            raise ValueError(f"价格乘数必须是正数: {multiplier}")
+        
+        cls._multipliers[seat_type] = multiplier
+        return True
+
+    @classmethod
+    def reset_to_default(cls):
+        cls._multipliers = cls._DEFAULT_MULTIPLIERS.copy()
+        return True
 
     @classmethod
     def calculate_price(cls, base_price, seat_type):
-        multiplier = cls.PRICES.get(seat_type, 1.0)
+        if isinstance(seat_type, str):
+            seat_type = SeatType.from_string(seat_type)
+        multiplier = cls._multipliers.get(seat_type, 1.0)
         return round(base_price * multiplier)
 
 

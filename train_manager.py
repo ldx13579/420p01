@@ -249,6 +249,25 @@ class TrainManager:
     def return_seat(self, train_number, seat_number):
         return self.release_seat(train_number, seat_number)
 
+    def check_and_unlock_expired(self, train_number=None, lock_timeout_seconds=300):
+        expired_count = 0
+        
+        if train_number:
+            train = self.get_train_by_number(train_number)
+            if train is None:
+                raise TrainNotFoundError(f"车次 {train_number} 不存在")
+            expired_count = train.seat_map.check_and_unlock_expired(lock_timeout_seconds)
+            if expired_count > 0 and self.data_file:
+                self.save_to_file()
+            return expired_count
+        else:
+            for train in self.trains:
+                count = train.seat_map.check_and_unlock_expired(lock_timeout_seconds)
+                expired_count += count
+            if expired_count > 0 and self.data_file:
+                self.save_to_file()
+            return expired_count
+
     def get_all_stations(self):
         stations = set()
         for train in self.trains:

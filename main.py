@@ -549,12 +549,13 @@ class TrainTicketSystem:
             return
 
         try:
-            self.train_manager.occupy_seat(new_train.train_number, new_seat.seat_number)
+            self.train_manager.lock_seat(new_train.train_number, new_seat.seat_number)
         except Exception as e:
-            print(f"\n改签失败: {e}")
+            print(f"\n改签失败: 无法锁定新座位 - {e}")
             input("按回车继续...")
             return
 
+        change_success = False
         try:
             result = self.order_manager.change_order(
                 original_order_id=order_id,
@@ -568,7 +569,11 @@ class TrainTicketSystem:
                 new_price=new_price,
             )
 
+            self.train_manager.occupy_seat(new_train.train_number, new_seat.seat_number)
+
             self.train_manager.release_seat(order.train_number, order.seat_number)
+
+            change_success = True
 
             processed, notifications = self.waitlist_manager.process_waitlist(
                 train_number=order.train_number,
@@ -594,7 +599,8 @@ class TrainTicketSystem:
                     print(f"  - {n['passenger_name']}: 订单号 {n['order_id']}")
 
         except Exception as e:
-            self.train_manager.release_seat(new_train.train_number, new_seat.seat_number)
+            if not change_success:
+                self.train_manager.unlock_seat(new_train.train_number, new_seat.seat_number)
             print(f"\n改签失败: {e}")
 
         input("按回车继续...")
